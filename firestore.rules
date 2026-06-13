@@ -1,0 +1,135 @@
+// Firestore Security Rules
+// MAKTOOM Oil & Gas - Journey Management System
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isDriver() {
+      return isAuthenticated() && getUserRole() == 'driver';
+    }
+
+    function isJourneyManager() {
+      return isAuthenticated() && getUserRole() == 'journey_manager';
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && getUserRole() == 'admin';
+    }
+
+    function isSystemAdmin() {
+      return isAuthenticated() && getUserRole() == 'system_admin';
+    }
+
+    function isAdminOrAbove() {
+      return isAuthenticated() && (isAdmin() || isSystemAdmin());
+    }
+
+    function isManagerOrAbove() {
+      return isAuthenticated() && (isJourneyManager() || isAdmin() || isSystemAdmin());
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isSystemAdmin();
+      allow update: if request.auth.uid == userId || isAdminOrAbove();
+      allow delete: if isSystemAdmin();
+    }
+
+    // Vehicles collection
+    match /vehicles/{vehicleId} {
+      allow read: if isAuthenticated();
+      allow create: if isManagerOrAbove();
+      allow update: if isManagerOrAbove();
+      allow delete: if isSystemAdmin();
+    }
+
+    // Journeys collection
+    match /journeys/{journeyId} {
+      allow read: if isAuthenticated() && (
+        resource.data.driverId == request.auth.uid ||
+        resource.data.managerId == request.auth.uid ||
+        isAdminOrAbove()
+      );
+      allow create: if isAuthenticated() && (
+        request.resource.data.driverId == request.auth.uid
+      );
+      allow update: if isAuthenticated() && (
+        resource.data.driverId == request.auth.uid ||
+        resource.data.managerId == request.auth.uid ||
+        isAdminOrAbove()
+      );
+      allow delete: if isSystemAdmin();
+    }
+
+    // Passengers collection
+    match /passengers/{passengerId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isManagerOrAbove();
+      allow delete: if isSystemAdmin();
+    }
+
+    // Checklists collection
+    match /checklists/{checklistId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isSystemAdmin();
+    }
+
+    // Alerts collection
+    match /alerts/{alertId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isManagerOrAbove();
+      allow delete: if isSystemAdmin();
+    }
+
+    // Notifications collection
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow delete: if isSystemAdmin();
+    }
+
+    // Audit logs - read only for system admins
+    match /audit_logs/{logId} {
+      allow read: if isSystemAdmin();
+      allow create: if isAuthenticated();
+      allow update: if isSystemAdmin();
+      allow delete: if false;
+    }
+
+    // Journey rules
+    match /journey_rules/{ruleId} {
+      allow read: if isAuthenticated();
+      allow write: if isSystemAdmin();
+    }
+
+    // News updates
+    match /news_updates/{newsId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdminOrAbove();
+      allow update: if isAdminOrAbove();
+      allow delete: if isSystemAdmin();
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
